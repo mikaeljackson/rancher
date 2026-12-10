@@ -1,0 +1,78 @@
+
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: relais-data
+  namespace: florian
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: relais-db
+  namespace: florian
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: relais-db
+  template:
+    metadata:
+      labels:
+        app: relais-db
+    spec:
+      securityContext:
+        fsGroup: 70
+      containers:
+        - name: db
+          image: ghcr.io/jsurquin/relais-db:latest
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              valueFrom:
+                configMapKeyRef:
+                  name: relais
+                  key: POSTGRES_USER
+            - name: POSTGRES_DB
+              valueFrom:
+                configMapKeyRef:
+                  name: relais
+                  key: POSTGRES_DB
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: relais-db
+                  key: POSTGRES_PASSWORD
+          readinessProbe:
+            exec:
+              command:
+                - pg_isready
+                - -U
+                - relais
+                - -d
+                - relais
+          volumeMounts:
+            - name: relais-storage
+              mountPath: /var/lib/postgresql/data
+      volumes:
+        - name: relais-storage
+          persistentVolumeClaim:
+            claimName: relais-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: db
+  namespace: florian
+spec:
+  selector:
+    app: relais-db
+  ports:
+    - port: 5432
+      targetPort: 5432
